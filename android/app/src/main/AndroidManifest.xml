@@ -6,6 +6,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
         android:theme="@style/Theme.ElektroPlan">
 
         <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
@@ -31,6 +32,11 @@
         </activity>
 
         <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
+
+        <!-- Ekran „Dane i ustawienia strony” – wymagany przez LauncherActivity (skrót ustawień witryny) -->
+        <activity android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity">
+            <meta-data android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL" android:value="${launchUrl}" />
+        </activity>
 
         <!-- Usługa potrzebna m.in. do przyszłych płatności Google Play (Digital Goods API) -->
         <service
