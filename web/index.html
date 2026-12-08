@@ -8288,13 +8288,24 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             h = await window.showDirectoryPicker({ mode: 'readwrite' });
           }
           await attach(h);
-          await kvSet('folder', h);
+          try { await kvSet('folder', h); } catch (e) { /* uchwyt działa do końca sesji */ }
           await refreshList();
-          renderStart();
+          if (!$('startScreen').classList.contains('hidden')) renderStart();
           showToast(`Folder roboczy: ${h.name} (w nim foldery obiektów z ${DIR_SCHEMATY} i ${DIR_PROTOKOLY})`);
+          return folder.state === 'ready';
         } catch (e) {
           if (e.name !== 'AbortError') showToast('Nie udało się otworzyć folderu: ' + (e.message || e.name));
+          return false;
         }
+      }
+      // Zapis bez wskazanego folderu: zaproponuj wskazanie (raz na sesję), zamiast po cichu zapisywać do Pobranych
+      let askedForFolder = false;
+      async function offerFolder() {
+        if (!fsSupported || askedForFolder || !(folder.state === 'none' || folder.state === 'missing')) return;
+        askedForFolder = true;
+        const ok = await showConfirmDialog('Folder roboczy',
+          'Nie wskazano folderu roboczego. Wskaż go teraz (np. Pobrane/ElektroPlan albo Dokumenty/ElektroPlan) – aplikacja utworzy w nim folder obiektu, a w nim Schematy i Protokoly. Anuluj = zapis do Pobranych.');
+        if (ok) await pickFolder();
       }
 
       async function refreshList() {
@@ -8471,6 +8482,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         const dirName = doc.dirName || base;
         const name = `${base}_${fileStamp()}${SUFFIX[doc.kind]}`;
         const blob = new Blob([serialize()], { type: 'application/json' });
+        await offerFolder();
         if (folder.state === 'needs-permission') await ensureFolder();
         if (folder.state === 'ready') await refreshList(); // wykrywa też usunięty folder
         if (folder.state === 'ready') {
@@ -8518,8 +8530,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       }
 
       // --- zapis protokołów i eksportów do <obiekt>/Protokoly (JSON do <obiekt>/Schematy) ---
+      let hintedFolder = false;
       function writeOutput(blob, rawName) {
-        if (folder.state !== 'ready') return false;
+        if (folder.state !== 'ready') {
+          if (!hintedFolder && fsSupported) {
+            hintedFolder = true;
+            setTimeout(() => showToast('Plik trafił do Pobranych. Wskaż folder roboczy na ekranie startowym, a PDF i CSV będą trafiać do folderu obiektu.'), 1500);
+          }
+          return false;
+        }
         const filename = cleanName(rawName).replace(/ /g, '_') || 'plik';
         const isJson = /\.json$/i.test(filename);
         const dirName = docDirName();
@@ -8733,8 +8752,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
               <span class="block text-xs text-slate-400">Np. Pobrane/ElektroPlan. Przy zapisie aplikacja tworzy w nim folder obiektu, a w nim ${DIR_SCHEMATY} i ${DIR_PROTOKOLY}.</span></div>
             <button type="button" data-st="pick" class="${BTN} bg-blue-600 text-white">Wskaż folder</button></div>`;
         }
-        return `<div class="bg-slate-800 border border-slate-600 rounded-2xl p-3 text-xs text-slate-300">
-          Ta przeglądarka nie daje dostępu do folderów. Pliki otwierasz przyciskiem „Otwórz plik”, a zapisane pliki i protokoły trafiają do folderu Pobrane.</div>`;
+        const brave = !!navigator.brave;
+        return `<div class="bg-slate-800 border border-amber-600/60 rounded-2xl p-3 text-xs text-slate-300">
+          <div class="font-bold text-amber-300 text-sm mb-1">${brave ? 'Aplikacja działa w przeglądarce Brave – brak dostępu do folderów' : 'Ta przeglądarka nie daje dostępu do folderów'}</div>
+          Zapisane pliki i protokoły trafiają do folderu Pobrane, a pliki otwierasz przyciskiem „Otwórz plik”.
+          ${brave
+            ? 'Żeby pliki trafiały do folderów obiektów: ustaw <b>Chrome jako domyślną przeglądarkę</b> (Ustawienia Androida → Aplikacje → Aplikacje domyślne → Przeglądarka) i uruchom ElektroPlan ponownie. Albo w Brave wpisz w pasku adresu brave://flags, włącz „File System Access API” i uruchom Brave ponownie.'
+            : 'Foldery obiektów działają w Chrome (Android 132+ / komputer) i w Edge.'}</div>`;
       }
 
       function continueCardHtml() {
