@@ -25,8 +25,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
+      # Android SDK jest już zainstalowany na serwerach GitHub (ANDROID_HOME) – brakujące składniki Gradle pobierze sam
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
