@@ -1,0 +1,80 @@
+# Buduje aplikację Android (Trusted Web Activity):
+#  - APK do instalacji na telefonie / tablecie (test),
+#  - AAB do wysłania do Sklepu Play.
+# Pliki: zakładka Actions → wybrany przebieg → Artifacts. Po wypchnięciu tagu v1.0.0 itp. APK trafia też do Releases.
+name: Aplikacja Android (APK + AAB)
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Klucz podpisu
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "BUILD_TASKS=assembleRelease bundleRelease" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Brak sekretu KEYSTORE_BASE64 – buduję wersję testową (debug). Aplikacja pokaże pasek adresu. Zobacz README, krok 3."
+            echo "BUILD_TASKS=assembleDebug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Budowanie
+        env:
+          APP_HOST: ${{ vars.APP_HOST }}
+          APP_PATH: ${{ vars.APP_PATH }}
+          APP_ID: ${{ vars.APP_ID }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ vars.KEY_ALIAS }}
+        run: |
+          if [ -z "$APP_HOST" ]; then APP_HOST="${GITHUB_REPOSITORY_OWNER,,}.github.io"; echo "APP_HOST nie ustawiony – używam $APP_HOST"; fi
+          export APP_HOST
+          gradle -p android $BUILD_TASKS --no-daemon --stacktrace
+          mkdir -p out
+          find android/app/build/outputs -name '*.apk' -exec cp {} out/ElektroPlan-${{ github.run_number }}.apk \;
+          find android/app/build/outputs -name '*.aab' -exec cp {} out/ElektroPlan-${{ github.run_number }}.aab \; || true
+          ls -la out
+
+      - name: Odcisk SHA-256 klucza (do sprawdzenia assetlinks.json)
+        if: env.KEYSTORE_FILE != ''
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ vars.KEY_ALIAS }}
+        run: keytool -list -v -keystore "$KEYSTORE_FILE" -alias "${KEY_ALIAS:-elektroplan}" -storepass "$KEYSTORE_PASSWORD" | grep -i "SHA256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ElektroPlan-${{ github.run_number }}
+          path: out/*
+
+      - name: Wydanie (tylko dla tagów v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*

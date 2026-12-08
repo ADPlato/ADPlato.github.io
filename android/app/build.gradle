@@ -1,0 +1,54 @@
+// Aplikacja Android = Trusted Web Activity: otwiera stronę ElektroPlan (GitHub Pages) w silniku Chrome,
+// na pełnym ekranie, bez paska adresu. Folder roboczy, PDF i praca offline działają jak w Chrome.
+plugins { id 'com.android.application' }
+
+// Adres strony – ustawiany w GitHub: Settings → Secrets and variables → Actions → Variables → APP_HOST
+// (domyślnie adplato.github.io). Lokalnie: -PappHost=... albo zmienna środowiskowa APP_HOST.
+def appHost = (project.findProperty('appHost') ?: System.getenv('APP_HOST') ?: 'adplato.github.io').toString()
+def appPath = (project.findProperty('appPath') ?: System.getenv('APP_PATH') ?: '/').toString()
+def launchUrl = "https://${appHost}${appPath}"
+def code = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
+
+android {
+    namespace 'pl.elektroplan.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId (System.getenv('APP_ID') ?: 'pl.elektroplan.app')
+        minSdk 24
+        targetSdk 36
+        versionCode code
+        versionName "1.0.${code}"
+        manifestPlaceholders = [hostName: appHost, launchUrl: launchUrl]
+        resValue 'string', 'asset_statements',
+            "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://${appHost}\\\"}}]"
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv('KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS') ?: 'elektroplan'
+                keyPassword System.getenv('KEY_PASSWORD') ?: System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('KEYSTORE_FILE')) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.7.4'
+}

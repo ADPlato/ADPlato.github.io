@@ -1,0 +1,47 @@
+# Publikuje folder web/ jako stronę https://adplato.github.io/ (wersja przeglądarkowa + źródło aplikacji Android)
+name: Strona (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'tools/assetlinks.py', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Nowa wersja pamięci offline (tablety same pobiorą aktualizację)
+        run: sed -i "s/elektroplan-dev/elektroplan-${GITHUB_SHA::8}/" web/sw.js
+
+      - name: Powiązanie aplikacji Android ze stroną (Digital Asset Links)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ vars.KEY_ALIAS }}
+          APP_ID: ${{ vars.APP_ID }}
+          PLAY_SHA256: ${{ vars.PLAY_SHA256 }}
+        run: |
+          python3 tools/assetlinks.py > web/.well-known/assetlinks.json
+          cat web/.well-known/assetlinks.json
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4
